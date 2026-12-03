@@ -131,6 +131,7 @@ TIERS: dict = {
     # ordinary, but a detail could be wrong
     "ict_close": ECHO, "crm_create_group": ECHO, "macro_label": ECHO, "macro_persona": ECHO,
     "siyuan_rename_doc": ECHO,
+    "ict_credit": lambda a: NEVER if _action(a) in ("list", "") and not a.get("number") else ECHO,
     "macro_access": lambda a: NEVER if _action(a) in ("list", "get", "show", "status", "") else ECHO,
     "macro_global": lambda a: ECHO if _action(a) in ("set", "add") else NEVER,
     "macro_channel": lambda a: ECHO if _action(a) in ("assign", "set") else NEVER,
@@ -149,7 +150,7 @@ TARGET_KEY: dict[str, str | None] = {
     "submit_form": "form_type", "contact_sync_push": None, "start_flow": "flow_identifier",
     "start_crm_ops": None, "send_crm_help": None, "organized_field_report": None,
     "kg_invalidate": None, "write_file": "path", "patch": "path", "terminal": "command", "send_email": "to",
-    "ict_close": None, "crm_create_group": None, "macro_label": None, "macro_persona": None,
+    "ict_close": None, "ict_credit": None, "crm_create_group": None, "macro_label": None, "macro_persona": None,
     "siyuan_rename_doc": None, "siyuan_delete_block": None, "siyuan_remove_doc": None,
     "macro_access": None, "macro_global": "key", "macro_channel": None,
 }
@@ -381,6 +382,7 @@ _QUESTIONS: dict[str, dict[str, str]] = {
     "patch":              {"ht": "M modifye fichye {path} la sou sèvè a?", "en": "Edit the file {path} on the server?", "fr": "Je modifie le fichier {path} sur le serveur ?"},
     "terminal":           {"ht": "M egzekite «{command}» sou sèvè a?", "en": "Run “{command}” on the server?", "fr": "J’exécute « {command} » sur le serveur ?"},
     "ict_close":          {"ht": "M fèmen demann ICT #{number} an? Moun nan ap resevwa yon mesaj.", "en": "Close ICT request #{number}? The requester gets a message.", "fr": "Je ferme la demande ICT n°{number} ? La personne recevra un message."},
+    "ict_credit":         {"ht": "M {action} demann kredi #{number} an? Moun nan ap resevwa yon mesaj.", "en": "{action} credit request #{number}? The requester gets a message.", "fr": "{action} la demande de crédit n°{number} ? La personne recevra un message."},
     "crm_create_group":   {"ht": "M kreye gwoup «{name}» lan?", "en": "Create the group “{name}”?", "fr": "Je crée le groupe « {name} » ?"},
     "macro_label":        {"ht": "M ajoute etikèt «{name}» lan?", "en": "Add the label “{name}”?", "fr": "J’ajoute l’étiquette « {name} » ?"},
     "macro_persona":      {"ht": "M chanje pèsona a ({action})?", "en": "Change the persona ({action})?", "fr": "Je change le persona ({action}) ?"},

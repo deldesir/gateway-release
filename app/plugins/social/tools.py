@@ -17,6 +17,7 @@ from typing import Any, Dict
 import httpx
 
 from app.plugins import register_tool
+from app.plugins.social import deck  # noqa: F401  (registers the deck tools for RiveBot's manifest)
 from app.plugins.social.offline import (
     analyze_response_offline,
     compute_trust_delta,

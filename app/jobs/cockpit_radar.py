@@ -281,6 +281,11 @@ def _render(now: datetime) -> tuple[str, list[str]]:
     else:
         lines.append("- ✅ all services healthy")
 
+    from app.jobs import fleet_digest
+    fleet = fleet_digest.read(now=now)
+    facts += fleet_digest.facts(fleet)
+    lines += ["", "## 🚐 Fleet"] + fleet_digest.radar_lines(fleet)
+
     lint = _flow_lint()
     facts += [f"flow-lint:{x}" for x in lint]
     lines += ["", "## 🧭 Flows (keyword clashes)"]

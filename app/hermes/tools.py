@@ -9,6 +9,7 @@ from app.graph.tools import organized
 from app.graph.tools import capture
 import app.plugins.social.schemas as social_schemas
 import app.plugins.social.tools as social
+import app.plugins.social.deck as social_deck
 
 logger = logging.getLogger(__name__)
 
@@ -711,6 +712,11 @@ def register_all_tools() -> None:
     # ERPNext read-only business view (operator persona only via toolset "erpnext")
     from app.graph.tools import erpnext as erpnext_tools
     registry.register("erpnext_sales_summary", "erpnext", schemas.ERPNEXT_SALES_SUMMARY, erpnext_tools.erpnext_sales_summary)
+
+    # The fleet, read from the hub's digest (operator persona only via toolset "fleet"; nothing presses)
+    from app.graph.tools import fleet as fleet_tools
+    registry.register("fleet_status", "fleet", schemas.FLEET_STATUS, fleet_tools.fleet_status)
+    registry.register("fleet_needs", "fleet", schemas.FLEET_NEEDS, fleet_tools.fleet_needs)
     registry.register("organized_menu", "organized", schemas.ORGANIZED_MENU, organized.macro_organized_menu)
     registry.register("organized_sources", "organized", schemas.ORGANIZED_SOURCES, organized.macro_get_sources)
     registry.register("organized_field_group", "organized", schemas.ORGANIZED_FIELD_GROUP, organized.macro_get_field_group)
@@ -736,11 +742,17 @@ def register_all_tools() -> None:
     # menu tool; the tools API admits it as public (it runs as the caller and only
     # ever serves them their own directory).
     registry.register("contact_sync_dialog", "flow", schemas.CONTACT_SYNC_DIALOG, contact_sync_tools.macro_sync_dialog)
+    # The recordings: toolset "recordings", which no persona and no tier carries; the tools API
+    # admits the operator's own identities only, and every handler checks him again.
+    from app.graph.tools import recordings as recordings_tools
+    for _name in recordings_tools.TOOLS:
+        registry.register(_name, recordings_tools.TOOLSET, getattr(schemas, _name.upper()), getattr(recordings_tools, _name))
     # Operator-only (config toolset): pushes pending updates to every member.
     from app.jobs import contact_sync_notify
     registry.register("contact_sync_push", "config", schemas.CONTACT_SYNC_PUSH, contact_sync_notify.macro_sync_push)
     from app.graph.tools import ict_requests
     registry.register("ict_close", "config", schemas.ICT_CLOSE, ict_requests.macro_ict_close)
+    registry.register("ict_credit", "config", schemas.ICT_CREDIT, ict_requests.macro_ict_credit)
     registry.register("contact_check", "config", schemas.CONTACT_CHECK, ict_requests.macro_contact_check)
 
     # CRM Layer 2 Direct Commands (ADR-011 T2)
@@ -789,6 +801,8 @@ def register_all_tools() -> None:
     registry.register("debrief_talk", "talkprep", schemas.DEBRIEF_TALK, talkprep_loop.debrief_talk)
     registry.register("mark_mastered", "talkprep", schemas.MARK_MASTERED, talkprep_loop.mark_mastered)
     registry.register("my_progress", "talkprep", schemas.MY_PROGRESS, talkprep_loop.my_progress)
+    # Preparing a talk switches its deck on in Anki, whichever path prepared it (talkmaster.hooks).
+    talkprep.register_revision_hooks()
 
     # MemPalace Tools
     registry.register("search_memory", "mempalace", SEARCH_MEMORY_SCHEMA, search_memory)
@@ -879,6 +893,13 @@ def register_all_tools() -> None:
     registry.register("sim_set_language", "social", social_schemas.SIM_SET_LANGUAGE, social.sim_set_language)
     registry.register("sim_session_summary", "social", social_schemas.SIM_SESSION_SUMMARY, social.sim_session_summary)
     registry.register("sim_toggle_ai", "social", social_schemas.SIM_TOGGLE_AI, social.sim_toggle_ai)
+    # The deck: the books' exercises as cards, answered by RiveBot's brain and these tools, no model
+    registry.register("deck_help", "social", social_schemas.DECK_HELP, social_deck.deck_help)
+    registry.register("deck_book", "social", social_schemas.DECK_BOOK, social_deck.deck_book)
+    registry.register("deck_module", "social", social_schemas.DECK_MODULE, social_deck.deck_module)
+    registry.register("deck_card", "social", social_schemas.DECK_CARD, social_deck.deck_card)
+    registry.register("deck_answer", "social", social_schemas.DECK_ANSWER, social_deck.deck_answer)
+    registry.register("deck_score", "social", social_schemas.DECK_SCORE, social_deck.deck_score)
 
     _registered = True
     logger.info("Registered 78 native Hermes-compatible tools globally.")

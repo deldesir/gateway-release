@@ -15,6 +15,13 @@ Who does what:
   note on the open ticket (RapidPro allows one open ticket per contact); the
   operator is told at once; `mes demandes` lists a person's requests; the
   operator's `ferme <n> <note>` closes a ticket and tells the requester.
+- **Credit requests** are one category more, offered when the prepaid-credit
+  ledger is configured (`app/graph/tools/airtime.py`): the colleague picks an
+  amount the ledger allows and the line to top up, the ticket carries both, and
+  the ledger records the request against the ticket number. The operator's
+  `credit <n>` approves it there (`credit non <n> <reason>` refuses); the
+  ledger's handset dials; the outcomes job (`report_outcomes`) notes the result
+  on the ticket, closes it and tells the colleague.
 
 Ticket numbers are RapidPro's own ids, read from the shared database (the API
 exposes only UUIDs). Nothing here writes to that database.
@@ -29,6 +36,8 @@ from datetime import datetime, timezone
 
 from loguru import logger
 
+from app.graph.tools import airtime
+
 ICT_TOPIC = os.getenv("CONTACT_SYNC_ICT_TOPIC", "ICT")
 # Directory corrections reported from the field land on their own topic.
 DIRECTORY_TOPIC = os.getenv("CONTACT_SYNC_DIRECTORY_TOPIC", "Directory update")
@@ -37,14 +46,24 @@ AGING_DAYS = int(os.getenv("CONTACT_SYNC_TICKET_AGING_DAYS", "7"))
 
 # Two kinds of request. Each category is (text key, topic the ticket moves to
 # once opened, so RapidPro's own ticket screen counts by category).
+CREDIT_KEY = "ict_cat_credit"
+CREDIT_TAG = "[Credit]"   # opens every credit ticket's text and note, so a credit ticket is known by it
 KINDS = {
     "ict": [("ict_cat_hardware", f"{ICT_TOPIC} Hardware"), ("ict_cat_network", f"{ICT_TOPIC} Network"),
             ("ict_cat_accounts", f"{ICT_TOPIC} Accounts"), ("ict_cat_radio", f"{ICT_TOPIC} Radio"),
-            ("ict_cat_other", f"{ICT_TOPIC} Other")],
+            (CREDIT_KEY, f"{ICT_TOPIC} Credit"), ("ict_cat_other", f"{ICT_TOPIC} Other")],
     "dir": [("dir_cat_number", DIRECTORY_TOPIC), ("dir_cat_holder", DIRECTORY_TOPIC),
             ("dir_cat_wrong", DIRECTORY_TOPIC), ("dir_cat_other", DIRECTORY_TOPIC)],
 }
 CATEGORIES = [key for key, _ in KINDS["ict"]]  # kept for callers that predate KINDS
+# Statuses of a credit request the requester hears about, and the line they read.
+CREDIT_OUTCOME_TEXT = {"Completed": "credit_sent", "Declined": "credit_failed", "Rejected": "credit_refused",
+                       "Unconfirmed": "credit_pending", "Cancelled": "credit_cancelled"}
+
+
+def categories(kind: str) -> list[tuple[str, str]]:
+    """The categories offered: credit only when the ledger is configured on this box."""
+    return [c for c in KINDS[kind] if c[0] != CREDIT_KEY or airtime.enabled()]
 
 # Self-help shown after a category is chosen, before the description is asked:
 # {"network": {"fr": "...", "en": "..."}, "hardware": ..., "accounts": ..., "radio": ...}.
@@ -186,12 +205,12 @@ def ticket_number(ticket_uuid: str) -> int | None:
 def ticket_by_number(number: int) -> dict | None:
     """{uuid, contact_uuid, status} for an ICT ticket number, or None."""
     row = _query(
-        "SELECT t.uuid, c.uuid, t.status FROM tickets_ticket t "
+        "SELECT t.uuid, c.uuid, t.status, t.body FROM tickets_ticket t "
         "JOIN contacts_contact c ON c.id = t.contact_id "
         "JOIN tickets_topic tp ON tp.id = t.topic_id "
         "WHERE t.id = %s AND (tp.name = %s OR tp.name LIKE %s OR tp.name = %s)",
         (int(number), ICT_TOPIC, ICT_TOPIC + " %", DIRECTORY_TOPIC))
-    return {"uuid": str(row[0]), "contact_uuid": str(row[1]), "status": row[2]} if row else None
+    return {"uuid": str(row[0]), "contact_uuid": str(row[1]), "status": row[2], "body": row[3] or ""} if row else None
 
 
 # ── Messages ─────────────────────────────────────────────────────────────────
@@ -235,7 +254,7 @@ def category_options(kind: str, lang: str) -> list[dict]:
     from app.graph.tools.contact_sync import _t, option
 
     section = _t("sec_categories", lang)
-    options = [option(str(i), _t(key + "_t", lang), _t(key, lang), section) for i, (key, _topic) in enumerate(KINDS[kind], 1)]
+    options = [option(str(i), _t(key + "_t", lang), _t(key, lang), section) for i, (key, _topic) in enumerate(categories(kind), 1)]
     return options + [option("0", _t("back", lang), "", section)]
 
 
@@ -272,6 +291,110 @@ def _describe(key: str, lang: str) -> tuple[str, list[dict]]:
     return menu_text(_t(body_key, lang, category=_t(key + "_t", lang)), "", cancel), cancel
 
 
+# ── Credit requests ──────────────────────────────────────────────────────────
+
+
+def own_line(contact: dict) -> str:
+    """The requester's own line as the ledger keys it, '' when none of their numbers is a local one."""
+    for urn in (contact or {}).get("urns") or []:
+        scheme, _, value = str(urn).partition(":")
+        if scheme in ("tel", "whatsapp") and airtime.local_number(value):
+            return airtime.local_number(value)
+    return ""
+
+
+def _amount_options(amounts: list[str], currency: str, lang: str) -> list[dict]:
+    from app.graph.tools.contact_sync import _t, option
+
+    section = _t("sec_amounts", lang)
+    options = [option(str(i), airtime.fmt_amount(a, currency), "", section) for i, a in enumerate(amounts[:9], 1)]
+    return options + [option("0", _t("back", lang), "", section)]
+
+
+def _line_options(own: str, lang: str) -> list[dict]:
+    from app.graph.tools.contact_sync import _t, option
+
+    options = [option("1", _t("credit_my_line", lang, line=own))] if own else []
+    options.append(option(str(len(options) + 1), _t("credit_other_line", lang)))
+    return options + [option("0", _t("cancel", lang))]
+
+
+def _credit_menu(ask_key: str, options: list[dict], lang: str, lead: str = "") -> str:
+    from app.graph.tools.contact_sync import _t, menu_text
+
+    body = menu_text(_t("credit_title", lang), _t(ask_key, lang), options, prompt=_t("prompt_number", lang))
+    return f"{lead}\n\n{body}" if lead else body
+
+
+def _amount_step(kind: str, choice: str, lang: str, back: list) -> tuple[str, str, str, list]:
+    """Credit chosen: the amounts the ledger allows, or the word that it is not available."""
+    from app.graph.tools.contact_sync import _t
+
+    opts = airtime.options()
+    amounts = [airtime.fmt_amount(a) for a in (opts.get("amounts") or [])] if opts.get("ok") else []
+    if not amounts:
+        logger.warning(f"[ict] CREDIT_UNAVAILABLE reason={opts.get('error') or 'no amounts configured'}")
+        notify_operator("Credit request not possible", f"A colleague asked for credit; the ledger answered: "
+                        f"{opts.get('error') or 'no allowed amounts in its settings'}.")
+        return _t("credit_unavailable", lang), "", "", back
+    currency = str(opts.get("currency") or "")
+    options = _amount_options(amounts, currency, lang)
+    return _credit_menu("ask_amount", options, lang), f"ict_amt:{kind}:{choice}:{currency}:{','.join(amounts)}", "", options
+
+
+def _credit_submit(kind: str, index: str, currency: str, amount: str, line: str, contact: dict, lang: str,
+                   back: list) -> tuple[str, str, str, list]:
+    """Amount and line known: the ticket text for the flow, or a note on the ticket already open."""
+    from app.graph.tools.contact_sync import _t
+
+    shown = airtime.fmt_amount(amount, currency)
+    entry = f"{CREDIT_TAG} {shown} -> {line}"
+    existing = open_ticket_of(contact.get("uuid", ""))
+    if not existing:
+        return "", f"ict_opened:{kind}:{index}:{currency}:{amount}:{line}", entry, []
+    number = ticket_number(existing["uuid"])
+    if not ticket_action(existing["uuid"], "add_note", entry):
+        return _t("failed", lang), "", "", back
+    res = airtime.create_request(line, amount, number or "", contact.get("name") or "", note=f"note on open ticket #{number or '?'}")
+    _tell_operator_of_credit(number, contact, shown, line, res)
+    if not res.get("ok"):
+        return _t("ict_added_to_open", lang, number=number or "?"), "", "", back
+    return _t("credit_added_to_open", lang, number=number or "?", amount=shown, line=line), "", "", back
+
+
+def _tell_operator_of_credit(number, contact: dict, shown: str, line: str, res: dict) -> None:
+    label = f"#{number}" if number is not None else "(number unavailable)"
+    if res.get("ok"):
+        who = res.get("employee_name") or "not an employee's line"
+        logger.info(f"[ict] CREDIT_REQUESTED ticket={number} known={bool(res.get('known'))}")
+        notify_operator(f"Credit request {label}: {_post_label(contact)}",
+                        f"{_post_label(contact)} asks {shown} for line {line} ({who}).\n\n"
+                        f"Approve: credit {number}\nRefuse: credit non {number} <reason>")
+    else:
+        logger.error(f"[ict] CREDIT_LEDGER_REFUSED ticket={number} reason={res.get('error')}")
+        notify_operator(f"Credit request {label}: {_post_label(contact)} (not in the ledger)",
+                        f"{_post_label(contact)} asks {shown} for line {line}, but the ledger refused the request: "
+                        f"{res.get('error')}.\nThe ticket stands; record it by hand or close it with ferme {number}.")
+
+
+def _credit_opened(parts: list[str], contact: dict, lang: str, number, ticket_uuid: str, back: list) -> tuple[str, str, str, list]:
+    """The flow opened the credit ticket: the request goes to the ledger against its number."""
+    from app.graph.tools.contact_sync import _t
+
+    currency, amount, line = parts[3], parts[4], parts[5]
+    shown = airtime.fmt_amount(amount, currency)
+    res = airtime.create_request(line, amount, number if number is not None else "", contact.get("name") or "",
+                                 note="asked on the directory line")
+    _tell_operator_of_credit(number, contact, shown, line, res)
+    if not res.get("ok"):
+        if ticket_uuid:
+            ticket_action(ticket_uuid, "add_note", f"{CREDIT_TAG} not recorded in the ledger: {res.get('error')}")
+        return (_t("ict_opened", lang, number=number) if number is not None else _t("ict_opened_no_number", lang)), "", "", back
+    if number is None:
+        return _t("ict_opened_no_number", lang), "", "", back
+    return _t("credit_opened", lang, number=number, amount=shown, line=line), "", "", back
+
+
 def step(name: str, text: str, contact: dict, lang: str, ticket_uuid: str = "") -> tuple[str, str, str, list]:
     """One turn of the request part of the menu (ICT requests and directory corrections).
 
@@ -279,9 +402,11 @@ def step(name: str, text: str, contact: dict, lang: str, ticket_uuid: str = "") 
     asks the flow to open a ticket with it and to call back at the returned step
     with the ticket's UUID; `options` are the reply's tappable choices. Step
     names: `ict_start`/`dir_start`, `ict_cat:<kind>`, `ict_help:<kind>:<n>`,
-    `ict_text:<kind>:<n>`, `ict_opened:<kind>:<n>`, `ict_mine`.
+    `ict_text:<kind>:<n>`, `ict_opened:<kind>:<n>`, `ict_mine`; for credit,
+    `ict_amt:<kind>:<n>:<currency>:<amounts>`, `ict_line:…:<amount>`,
+    `ict_num:…:<amount>` and `ict_opened:<kind>:<n>:<currency>:<amount>:<line>`.
     """
-    from app.graph.tools.contact_sync import _t, menu_button, resolve
+    from app.graph.tools.contact_sync import _t, menu_button, option, resolve
 
     uid = contact.get("uuid", "")
     parts = name.split(":")
@@ -295,18 +420,48 @@ def step(name: str, text: str, contact: dict, lang: str, ticket_uuid: str = "") 
         kind = parts[1] if len(parts) > 1 else "ict"
         options = category_options(kind, lang)
         choice = resolve(text, options)
-        if not choice.isdigit() or not 1 <= int(choice) <= len(KINDS[kind]):
+        if not choice.isdigit() or not 1 <= int(choice) <= len(categories(kind)):
             return category_menu(kind, lang, _t("menu_invalid", lang)), name, "", options
-        key = KINDS[kind][int(choice) - 1][0]
+        key = categories(kind)[int(choice) - 1][0]
+        if key == CREDIT_KEY:
+            return _amount_step(kind, choice, lang, back)
         tip = help_for(key, lang) if kind == "ict" else ""
         if tip:
             return _help_text(key, tip, lang), f"ict_help:{kind}:{choice}", "", _help_options(lang)
         body, cancel = _describe(key, lang)
         return body, f"ict_text:{kind}:{choice}", "", cancel
 
+    if parts[0] == "ict_amt":
+        kind, index, currency, amounts = parts[1], parts[2], parts[3], [a for a in parts[4].split(",") if a] if len(parts) > 4 else []
+        options = _amount_options(amounts, currency, lang)
+        choice = resolve(text, options)
+        if not choice.isdigit() or not 1 <= int(choice) <= len(amounts):
+            return _credit_menu("ask_amount", options, lang, _t("menu_invalid", lang)), name, "", options
+        amount = amounts[int(choice) - 1]
+        options = _line_options(own_line(contact), lang)
+        return _credit_menu("ask_line", options, lang), f"ict_line:{kind}:{index}:{currency}:{amount}", "", options
+
+    if parts[0] == "ict_line":
+        kind, index, currency, amount = parts[1], parts[2], parts[3], parts[4]
+        own = own_line(contact)
+        options = _line_options(own, lang)
+        choice = resolve(text, options)
+        if own and choice == "1":
+            return _credit_submit(kind, index, currency, amount, own, contact, lang, back)
+        if choice == ("2" if own else "1"):
+            return _t("credit_type_number", lang), f"ict_num:{kind}:{index}:{currency}:{amount}", "", [option("0", _t("cancel", lang))]
+        return _credit_menu("ask_line", options, lang, _t("menu_invalid", lang)), name, "", options
+
+    if parts[0] == "ict_num":
+        kind, index, currency, amount = parts[1], parts[2], parts[3], parts[4]
+        line = airtime.local_number(text)
+        if not line:
+            return _t("credit_bad_number", lang), name, "", [option("0", _t("cancel", lang))]
+        return _credit_submit(kind, index, currency, amount, line, contact, lang, back)
+
     if parts[0] == "ict_text":
         kind, index = parts[1], int(parts[2]) - 1
-        key, topic = KINDS[kind][index]
+        key, topic = categories(kind)[index]
         body = text.strip()
         if len(body) < 3:
             return _t("ict_describe_more", lang), name, "", _describe(key, lang)[1]
@@ -327,7 +482,7 @@ def step(name: str, text: str, contact: dict, lang: str, ticket_uuid: str = "") 
         # The tip was shown: 1 solved it, 2 opens the request, and a sentence
         # typed straight away is taken as the description itself.
         kind, index = parts[1], parts[2]
-        key = KINDS[kind][int(index) - 1][0]
+        key = categories(kind)[int(index) - 1][0]
         choice = resolve(text, _help_options(lang))
         if choice == "1":
             logger.info(f"[ict] SELF_HELP_SOLVED category={key}")
@@ -342,10 +497,14 @@ def step(name: str, text: str, contact: dict, lang: str, ticket_uuid: str = "") 
     if parts[0] == "ict_opened":
         kind = parts[1] if len(parts) > 1 else "ict"
         index = int(parts[2]) - 1 if len(parts) > 2 else 0
-        key, topic = KINDS[kind][index]
+        key, topic = categories(kind)[index]
         number = ticket_number(ticket_uuid) if ticket_uuid else None
         if ticket_uuid:
             move_to_topic(ticket_uuid, topic)
+        if key == CREDIT_KEY and len(parts) >= 6:
+            if not ticket_uuid or number is None:
+                logger.error(f"[ict] TICKET_NUMBER_UNKNOWN uuid={ticket_uuid[:8] if ticket_uuid else '-'}")
+            return _credit_opened(parts, contact, lang, number, ticket_uuid, back)
         details = (open_ticket_of(uid) or {}).get("body") or ""
         label = f"#{number}" if number is not None else "(number unavailable)"
         # The operator is told whatever happened to the number lookup: a
@@ -557,3 +716,120 @@ def macro_ict_close(args: dict, **kwargs) -> str:
     told = notify_requester(requester, _t("ict_closed_subject", lang, number=number),
                             _t("ict_closed", lang, number=number, note=note or "—"))
     return f"Ticket #{number} closed." + ("" if told else " The requester could not be reached.")
+
+
+# ── Credit: the operator's word, and the outcomes ────────────────────────────
+
+_CREDIT_YES = {"ok", "oui", "wi", "yes", "approve", "approuve", "apwouve"}
+_CREDIT_NO = {"non", "no", "refuse", "refuser", "refize", "pa"}
+_CREDIT_LIST = {"", "liste", "list", "lis"}
+
+
+def _credit_pending() -> str:
+    data = airtime.pending()
+    if not data.get("ok"):
+        return f"The credit ledger did not answer: {data.get('error')}."
+    rows = data.get("requests") or []
+    if not rows:
+        return "No credit request is waiting for your word."
+    cur = data.get("currency") or ""
+    lines = []
+    for r in rows:
+        who = r.get("employee_name") or "not an employee's line"
+        lines.append(f"#{r.get('ticket') or '?'} \u00b7 {airtime.fmt_amount(r.get('amount'), cur)} \u00b7 {r.get('counterpart_key')} ({who})"
+                     + (f" \u00b7 {r.get('requested_by')}" if r.get("requested_by") else ""))
+    return "Credit requests waiting:\n" + "\n".join(lines) + "\n\ncredit <n> approves \u00b7 credit non <n> <reason> refuses"
+
+
+def macro_ict_credit(args: dict, **kwargs) -> str:
+    """`credit` lists the requests awaiting approval; `credit <n>` approves the one on ticket n;
+    `credit non <n> [reason]` refuses it. The ledger's guards still decide whether a dial happens;
+    the outcomes job tells the requester."""
+    if not airtime.enabled():
+        return "The credit ledger is not configured on this box."
+    raw = (args or {}).get("_args") or []
+    raw = " ".join(raw) if isinstance(raw, list) else str(raw)
+    if not raw.strip():
+        action = str((args or {}).get("action") or "").strip().lower()
+        raw = f"{'non ' if action == 'refuse' else ''}{(args or {}).get('number') or ''} {(args or {}).get('note') or ''}".strip()
+        if action == "list":
+            raw = ""
+    words = raw.split()
+    first = words[0].lower() if words else ""
+    if first in _CREDIT_LIST:
+        return _credit_pending()
+    refuse = first in _CREDIT_NO
+    if first in _CREDIT_YES | _CREDIT_NO:
+        words = words[1:]
+    if not words or not re.match(r"^#?\d+$", words[0]):
+        return "Usage: credit \u00b7 credit <number> \u00b7 credit non <number> [reason]"
+    number, note = int(words[0].lstrip("#")), " ".join(words[1:]).strip()
+
+    ticket = ticket_by_number(number)
+    if not ticket:
+        return f"No ICT ticket #{number}."
+    res = airtime.refuse(number, note) if refuse else airtime.approve(number)
+    if not res.get("ok"):
+        return f"Ticket #{number}: {res.get('error')}."
+    shown = airtime.fmt_amount(res.get("amount"), res.get("currency") or "")
+    who = res.get("employee_name") or "not an employee's line"
+    if refuse:
+        ticket_action(ticket["uuid"], "add_note", f"{CREDIT_TAG} refused by the operator: {note or '\u2014'}")
+        logger.info(f"[ict] CREDIT_REFUSED ticket={number}")
+        return f"Request #{number} refused ({shown} for {res.get('number')}). The requester will be told."
+    ticket_action(ticket["uuid"], "add_note", f"{CREDIT_TAG} approved: {shown} -> {res.get('number')}; queued for the handset")
+    logger.info(f"[ict] CREDIT_APPROVED ticket={number}")
+    return (f"Request #{number} approved: {shown} for {res.get('number')} ({who}). The handset dials it in turn; "
+            f"the requester is told once the carrier confirms.")
+
+
+def _is_credit_ticket(ticket: dict) -> bool:
+    return str(ticket.get("body") or "").lstrip().startswith(CREDIT_TAG)
+
+
+def report_outcomes() -> list[str]:
+    """Carry the ledger's outcomes to the tickets and the requesters: a note on the ticket always;
+    the ticket closed when it is a credit ticket and the matter is settled (Unconfirmed keeps it
+    open: the operator checks the handset); the requester told in their language; the operator
+    told of a failure. Returns one line per outcome handled, for the job's log."""
+    from app.graph.tools.contact_sync import _t
+
+    data = airtime.outcomes()
+    if not data.get("ok"):
+        logger.warning(f"[ict] CREDIT_OUTCOMES_UNAVAILABLE reason={data.get('error')}")
+        return []
+    cur = str(data.get("currency") or "")
+    done = []
+    for o in data.get("outcomes") or []:
+        status, name = str(o.get("status") or ""), str(o.get("name") or "")
+        raw = str(o.get("ticket") or "").lstrip("#")
+        if status not in CREDIT_OUTCOME_TEXT or not raw.isdigit():
+            airtime.mark_notified(name, status)   # nothing to carry; never ask again
+            continue
+        number = int(raw)
+        ticket = ticket_by_number(number)
+        if not ticket:
+            logger.warning(f"[ict] CREDIT_OUTCOME_NO_TICKET ticket={number}")
+            continue   # the next run retries
+        shown, line = airtime.fmt_amount(o.get("amount"), cur), str(o.get("counterpart_key") or "")
+        reason = str(o.get("error") or "")
+        note = f"{CREDIT_TAG} {status}: {shown} -> {line}"
+        if o.get("balance_after") is not None:
+            note += f"; balance after {airtime.fmt_amount(o['balance_after'], cur)}"
+        if reason:
+            note += f"; {reason}"
+        ticket_action(ticket["uuid"], "add_note", note)
+        requester = contact_by_uuid(ticket["contact_uuid"]) or {}
+        lang = requester.get("language") or ""
+        # The operator's own reason reaches the requester; a guard's technical one does not.
+        said = reason if status == "Rejected" and not o.get("approved_at") else ""
+        text = _t(CREDIT_OUTCOME_TEXT[status], lang, number=number, amount=shown, line=line, note=said).strip()
+        told = notify_requester(requester, _t("credit_subject", lang, number=number), text)
+        if status != "Unconfirmed" and ticket["status"] == "O" and _is_credit_ticket(ticket):
+            ticket_action(ticket["uuid"], "close")
+        if status in ("Declined", "Unconfirmed"):
+            notify_operator(f"Credit request #{number}: {status}", f"{note}\n\nCheck the handset before approving again.")
+        airtime.mark_notified(name, status)
+        logger.info(f"[ict] CREDIT_OUTCOME ticket={number} status={status} told={told}")
+        done.append(f"#{number} {status}" + ("" if told else " (requester unreachable)"))
+    return done

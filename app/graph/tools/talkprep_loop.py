@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import re
+import time
 from datetime import date
 
 from app.graph.tools import _talk_context as _tctx
@@ -89,6 +90,7 @@ def prepare_talk(args: dict, **kwargs) -> str:
     """
     from talkmaster import loop
 
+    started = time.monotonic()
     query = str(args.get("talk") or args.get("talk_id") or "").strip()
     when = loop.parse_date(args.get("sunday") or args.get("date") or args.get("when"))
     if not query:
@@ -117,8 +119,23 @@ def prepare_talk(args: dict, **kwargs) -> str:
             if state == FAILED:
                 return value
             days = (sunday - date.today()).days
-            return _t("prepare_ok", args, handle=_tp.talk_handle(talk), title=_tp._clean_title(talk.name),
-                      date=sunday.isoformat(), days=days, name=value)
+            reply = _t("prepare_ok", args, handle=_tp.talk_handle(talk), title=_tp._clean_title(talk.name),
+                       date=sunday.isoformat(), days=days, name=value)
+            # the talk sheet's "Before you start": the one thing said after the last talk
+            from talkmaster.database import Revision as _Revision
+            new = session.query(_Revision).filter_by(version_name=value).first()
+            last = loop.last_one_thing(session, before_revision_id=new.id if new else None)
+            if last:
+                reply += "\n\n" + _t("prepare_one_thing", args, thing=last[0])
+            # the talk's cards woke with the preparation (talkmaster.hooks): say so, and say when
+            # its outline is older than its twin's, if the wake reports it in time
+            number = _tp._s34_number(new.talk) if new is not None else None
+            if number and _tp.deck_tool_ready():
+                reply += "\n\n" + _t("deck_activating", args, talk=number)
+                outdated = _tp.talk_deck_outdated_line(number, new.language, args, started)
+                if outdated:
+                    reply += "\n\n" + outdated
+            return reply
         finally:
             session.close()
             engine.dispose()
@@ -133,10 +150,26 @@ def prepare_talk(args: dict, **kwargs) -> str:
 # ── Anchor: the focus ──────────────────────────────────────────────────────────
 
 
+def _focus_deck_line(points, language, args) -> str:
+    """The focus's cards first in Anki: the line that says so, or that the tool is not here. Anki
+    never fails the focus: the runs go in the background, and anything else is logged."""
+    try:
+        state = _tp.bring_points_forward(points, language)
+    except Exception as e:  # noqa: BLE001
+        logger.warning(f"set_focus: the points' cards were not brought forward: {e}")
+        state = "missing"
+    if state == "started":
+        return "\n\n" + _t("focus_deck", args)
+    if state == "missing":
+        return "\n\n" + _t("focus_deck_no_tool", args)
+    return ""
+
+
 def set_focus(args: dict, **kwargs) -> str:
     """Choose one or two study points to work on for this talk: `set focus 8 12`, or `8.45` to
     sharpen a point to one textbook sub-criterion. The system proposes a default from the last
-    debrief; the speaker chooses.
+    debrief; the speaker chooses. The points' cards come first in Anki: the brochure's and the
+    textbook studies' in the talk's language, and the fresh cases.
 
     Args:
         points: The study points, e.g. "8 12" or "8.45".
@@ -164,8 +197,9 @@ def set_focus(args: dict, **kwargs) -> str:
             loop.set_focus(rev, points)
             session.commit()
             leads = loop.focus_leads(points, rev.language)
-            return _t("focus_set", args, name=rev.version_name,
-                      points="; ".join(loop.focus_names(points, lang)), leads=leads)
+            reply = _t("focus_set", args, name=rev.version_name,
+                       points="; ".join(loop.focus_names(points, lang)), leads=leads)
+            return reply + _focus_deck_line(points, rev.language, args)
         finally:
             session.close()
             engine.dispose()
@@ -178,6 +212,30 @@ def set_focus(args: dict, **kwargs) -> str:
 
 
 # ── Draft and answer, from the phone ───────────────────────────────────────────
+
+
+def _make_missing_pages(session, rev) -> bool:
+    """Make a version's SiYuan pages that were never made, because SiYuan did not answer when the
+    version was created. Only when none of them exists: making them again beside some would put two
+    pages for one part. Returns whether the pages were made."""
+    from talkmaster.database import StructureNode
+    from talkmaster.outline_parser import parse_talk_outline_from_string
+    from talkmaster.siyuan.structure import create_siyuan_structure
+
+    if session.query(StructureNode).filter(StructureNode.revision_id == rev.id,
+                                           StructureNode.siyuan_doc_id.isnot(None)).first():
+        return False
+    talk_model = parse_talk_outline_from_string(rev.talk.outline_json) if rev.talk and rev.talk.outline_json else None
+    if not talk_model:
+        return False
+    try:
+        root = create_siyuan_structure(rev, talk_model, session)
+        session.commit()
+        return bool(root)
+    except Exception as e:  # noqa: BLE001 - SiYuan may still be down; the draft reply says so
+        session.rollback()
+        logger.warning(f"talkprep: pages still not made for '{rev.version_name}': {e}")
+        return False
 
 
 def draft_section(args: dict, **kwargs) -> str:
@@ -205,8 +263,10 @@ def draft_section(args: dict, **kwargs) -> str:
             if reply:
                 return reply
             node = generation.resolve_section_node(session, rev, section)
+            if not node.siyuan_doc_id and _make_missing_pages(session, rev):
+                node = generation.resolve_section_node(session, rev, section)
             if not node.siyuan_doc_id:
-                return _t("rev_canvases_deferred", args)
+                return _t("rev_canvases_deferred", args).strip()
             with SiYuanAPI() as siyuan:
                 siyuan.append_block(node.siyuan_doc_id, body)
             _tctx.set_section(args.get("user_id"), node.text)
@@ -335,23 +395,24 @@ def model_section(args: dict, **kwargs) -> str:
 
 
 def self_rate(args: dict, **kwargs) -> str:
-    """Rate your own delivery after a rehearsal, 1 to 5 a point: `rate 8:4 13:3`. A study point
-    (1 to 20) is rated on the point; a textbook point of the self-check (2, 3, 4, 8, 12, 13, 15,
-    16, 17, 29) on its own row. Nothing the assistant cannot hear is scored by the assistant.
+    """The two questions the book asks after each full run, answered yes or no: `run yes no`. Did
+    you look up more than you looked down? Did each part start at the minute written at its top?
+    Nothing is scored; a no gets the book's advice for it. (The tool keeps its old name so that the
+    router and the gateway can be deployed in either order; `rate` lines get the two questions.)
 
     Args:
-        ratings: Pairs like "8:4 13:3".
+        ratings: The two answers, like "yes no" (wi, oui, non are read too).
     """
-    from talkmaster import loop, standard
+    from talkmaster import loop
 
-    ratings = loop.parse_ratings(args.get("ratings") or args.get("text") or "")
-    if not ratings:
-        return _t("rate_ask", args)
+    answers = loop.parse_yes_no(args.get("ratings") or args.get("answers") or args.get("text") or "")
+    if len(answers) < 2:
+        raw = str(args.get("ratings") or args.get("text") or "")
+        return _t("rate_unknown" if loop.parse_ratings(raw) else "rate_ask", args)
+    looked_up, on_time = answers[0], answers[1]
 
     def _sync():
-        import json as _json
-
-        from talkmaster.database import EvaluationScore, RehearsalRecord
+        from talkmaster.database import RehearsalRecord
 
         session, engine = _tp._get_talkmaster_session()
         try:
@@ -360,29 +421,14 @@ def self_rate(args: dict, **kwargs) -> str:
                 return reply
             last = (session.query(RehearsalRecord).filter_by(revision_id=rev.id)
                     .order_by(RehearsalRecord.created_at.desc(), RehearsalRecord.id.desc()).first())
-            lang = _lang_of(args)
-            recorded, unknown = [], []
-            for n, value in ratings.items():
-                if standard.study_point(n) is not None:
-                    row = standard.point_row(session, standard.STANDARD, n)
-                    label = standard.name(n, lang)
-                elif n in standard.self_check():
-                    row = standard.point_row(session, standard.TEXTBOOK, n)
-                    label = f"#{n} {standard.textbook_points()[n]['name']}"
-                else:
-                    unknown.append(str(n))
-                    continue
-                session.add(EvaluationScore(
-                    revision_id=rev.id, evaluation_point_id=row.id, score=value, source="self",
-                    feedback="self-rated after a rehearsal",
-                    detail_json=_json.dumps({"source": "self", "rehearsal_id": last.id if last else None}),
-                ))
-                recorded.append(f"{label}: {value}/5")
+            loop.record_run_check(session, rev, looked_up, on_time, last.id if last else None)
             session.commit()
-            lines = [_t("rate_ok", args, n=len(recorded))] + [f"• {r}" for r in recorded]
-            if unknown:
-                lines.append(_t("rate_unknown", args, points=", ".join(unknown)))
-            return "\n".join(lines)
+            lines = []
+            if not looked_up:
+                lines.append(_t("run_no_look", args))
+            if not on_time:
+                lines.append(_t("run_no_time", args))
+            return "\n".join(lines) if lines else _t("rate_ok", args)
         finally:
             session.close()
             engine.dispose()
@@ -398,30 +444,29 @@ def self_rate(args: dict, **kwargs) -> str:
 
 
 def debrief_talk(args: dict, **kwargs) -> str:
-    """The three answers after the talk: what landed, what did not, and 1 to 5 on each focus
-    point. Only once the Sunday has come; it marks the talk delivered.
+    """The box "After the talk" on the talk sheet, the day after: what worked, what did not, and the
+    one thing to do differently next time, which comes back when the next talk is prepared. Nothing
+    is scored. Only once the Sunday has come; it marks the talk delivered.
 
     Args:
-        landed: What landed.
-        did_not: What did not.
-        ratings: Optional, "8:4 14:2" on the focus points.
+        worked: What worked.
+        did_not: What did not work.
+        one_thing: The one thing to do differently next time.
     """
     from talkmaster import loop
 
-    landed = str(args.get("landed") or "").strip()
+    worked = str(args.get("worked") or args.get("landed") or "").strip()
     did_not = str(args.get("did_not") or args.get("didnt") or "").strip()
-    ratings_raw = str(args.get("ratings") or "")
+    one_thing = str(args.get("one_thing") or "").strip()
     text = str(args.get("text") or "").strip()
-    if text and not landed:
-        # the one-line form of chat: what landed | what did not | 8=4 14=2
+    if text and not worked:
+        # the one-line form of chat: what worked | what did not | the one thing
         parts = [p.strip() for p in re.split(r"\s*[|;]\s*", text)]
-        landed = parts[0] if parts else ""
+        worked = parts[0] if parts else ""
         did_not = parts[1] if len(parts) > 1 else ""
-        if len(parts) > 2:
-            ratings_raw = parts[2]
-        elif did_not and loop.parse_ratings(did_not) and not re.search(r"[A-Za-z]{3,}", did_not):
-            did_not, ratings_raw = "", did_not
-    ratings = loop.parse_ratings(ratings_raw)
+        one_thing = parts[2] if len(parts) > 2 else ""
+    if loop.parse_ratings(one_thing) and not re.search(r"[A-Za-z]{3,}", one_thing):
+        one_thing = ""  # an older habit, numbers in the third place: the one thing is still to say
 
     def _sync():
         session, engine = _tp._get_talkmaster_session()
@@ -435,19 +480,15 @@ def debrief_talk(args: dict, **kwargs) -> str:
                 return _t("debrief_no_date", args)
             if today < d:
                 return _t("debrief_too_soon", args, days=(d - today).days, date=d.isoformat())
-            if not landed or not did_not:
+            if not worked or not did_not or not one_thing:
                 return _t("debrief_ask", args)
-            focus = loop.focus_study_points(rev)
-            kept = {n: v for n, v in ratings.items() if n in focus} if focus else ratings
-            loop.record_debrief(session, rev, landed, did_not, kept)
+            loop.record_debrief(session, rev, worked, did_not, one_thing)
             session.commit()
-            lang = _lang_of(args)
-            missing = [n for n in focus if n not in kept]
-            lines = [_t("debrief_ok", args, name=rev.version_name)]
-            if missing:
-                lines.append(_t("debrief_rate_focus", args, points="; ".join(loop.focus_names([str(n) for n in missing], lang))))
-            lines.append(_t("debrief_next", args))
-            return "\n".join(lines)
+            # the book: after the talk, let the deck rest
+            number = _tp._s34_number(rev.talk)
+            if number:
+                _tp.rest_talk_deck(number, rev.language)
+            return "\n".join([_t("debrief_ok", args, name=rev.version_name), _t("debrief_next", args)])
         finally:
             session.close()
             engine.dispose()
@@ -498,8 +539,8 @@ def mark_mastered(args: dict, **kwargs) -> str:
 
 
 def my_progress(args: dict, **kwargs) -> str:
-    """Where you stand, study point by study point: how often it was your focus, the last score
-    on your text, your last self-rating, and the day you marked it mastered."""
+    """Where you stand, study point by study point: how often it was your focus, and the day you
+    marked it mastered. No score is shown: the book promises none."""
     from talkmaster import loop
 
     def _sync():
@@ -513,13 +554,12 @@ def my_progress(args: dict, **kwargs) -> str:
                 bits = []
                 if r["focused"]:
                     bits.append(_t("progress_focused", args, n=r["focused"]))
-                if r["last_score"] is not None:
-                    bits.append(_t("progress_score", args, score=r["last_score"]))
-                if r["last_self"] is not None:
-                    bits.append(_t("progress_self", args, score=r["last_self"]))
                 if r["mastered_on"]:
                     bits.append(_t("progress_mastered", args, date=r["mastered_on"].isoformat()))
-                lines.append(f"• {r['name']}: " + ", ".join(bits))
+                if bits:
+                    lines.append(f"• {r['name']}: " + ", ".join(bits))
+            if len(lines) == 1:
+                return _t("progress_none", args)
             return "\n".join(lines)
         finally:
             session.close()

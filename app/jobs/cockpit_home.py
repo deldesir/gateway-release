@@ -105,6 +105,11 @@ def _today_lines(now: datetime) -> list[str]:
 
     for p in _prep_state()[:3]:
         out.append(f"- 🗣️ {p}")
+
+    from app.jobs import fleet_digest
+    fleet_line = fleet_digest.brief_line(fleet_digest.read(now=now))
+    if fleet_line:
+        out.append(f"- {fleet_line}")
     return out
 
 

@@ -87,6 +87,9 @@ def dynamic_titles(tool: str) -> list[str]:
             titles += [o["title"] for o in C._dept_options(lang)]
             titles += [o["title"] for o in C._lang_options(lang)]
             titles += [C._t("back", lang), C._t("menu_button", lang)]
+        # the recordings ask "which part?" through the same dialog, with the parts as rows
+        from app.graph.tools import recordings
+        titles += recordings.row_titles()
         return titles
     return []
 

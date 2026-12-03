@@ -22,7 +22,7 @@ dependencies = [
     "rapidpro-python",
     # V2 — Hermes Agent + MemPalace (in-process, not services)
     "hermes-agent",
-    "anthropic==0.87.0",     # Hermes' native Anthropic provider (HERMES_PROVIDER=anthropic); pin follows hermes-agent
+    "anthropic==0.125.0",    # Hermes' native Anthropic provider (HERMES_PROVIDER=anthropic); the pin is hermes-agent's own (its anthropic extra)
     "mempalace",
     "tenacity>=9.0.0",
     # ── Security pins (transitive deps with known CVEs / Dependabot) ──
@@ -55,7 +55,7 @@ talkprep = ["jwlinker", "talkmaster"]
 environments = ["sys_platform == 'linux'"]
 # hermes-agent pins certifi to one release because it trusts the OS store, not the bundle;
 # the gateway's own clients use the bundle, which must drop compromised roots promptly
-# hermes-agent 0.22.6 overrides Pillow to 13.0.0 in its own [tool.uv] (browser-harness 0.1.13 pins 12.3.0);
+# hermes-agent 0.23.1 overrides Pillow to 13.0.0 in its own [tool.uv] (browser-harness 0.1.13 pins 12.3.0);
 # a dependency's overrides do not reach the project that installs it, so the same override lives here
 override-dependencies = ["certifi>=2026.10.19", "Pillow==13.0.0"]
 

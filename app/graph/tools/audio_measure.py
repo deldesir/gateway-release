@@ -5,27 +5,52 @@ speaker to see, and only after his own hearing of the recording. The voice-note 
 this module; the same numbers come from recordings kept on disk:
 
     uv run python -m app.graph.tools.audio_measure recording.ogg [more ...]
+
+The measuring is the recordings store's own method (talkmaster.recordings.measure, rel-frame):
+thresholds relative to each recording's own level, every ffmpeg return code checked, a file
+that does not decode an error (ff.DecodeError), never a recording of zero seconds. `measure`
+keeps its name and its five numbers; the full result is `measure_full`.
 """
-import re
-import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
 
-SILENCE_DB = -30        # quieter than this counts as silence
-PAUSE_SECONDS = 0.6     # a silence at least this long counts as a pause
+PAUSE_SECONDS = 0.6     # a silence at least this long counts as a pause in the five numbers
 
 
 @dataclass
 class Measure:
     duration: float          # seconds
-    pauses: int              # silences of PAUSE_SECONDS or more
+    pauses: int              # silences of PAUSE_SECONDS or more, between speech
     silence_total: float     # seconds of silence in those pauses
     longest_pause: float     # seconds
-    speech_ratio: float      # share of the recording that is not a pause
+    speech_ratio: float      # share of the recording that is speech
+
+
+def measure_full(path: str) -> dict:
+    """The store's rel-frame result for one file (loudness, every pause, the speech share)."""
+    from talkmaster.recordings.measure import measure_path
+
+    return measure_path(path)
 
 
 def measure(path: str) -> Measure:
+    try:
+        from talkmaster.recordings.measure import legacy
+    except ImportError:   # an engine without the recordings store: the earlier method, as before
+        return _measure_silencedetect(path)
+    return Measure(**legacy(measure_full(path)))
+
+
+SILENCE_DB = -30   # the earlier method's fixed threshold: quieter than this is silence
+
+
+def _measure_silencedetect(path: str) -> Measure:
+    """The earlier measure (ffprobe's duration, ffmpeg's silencedetect at a fixed level), kept for
+    a gateway that runs ahead of its talk engine; never used once the store is there."""
+    import re
+    import subprocess
+
     probe = subprocess.run(
         ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", path],
         capture_output=True, text=True, timeout=60,

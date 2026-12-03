@@ -114,12 +114,34 @@ def _mask(user_id: str) -> str:
     return f"{scheme}:***{tail}" if scheme else f"***{tail}"
 
 
+# Toolsets that are the operator's alone: no persona and no tier carries them, and only his own
+# identities (ADMIN_PHONE, as the directory line knows them) are admitted. Each handler checks
+# again and fails closed; a caller without an identity ('rivebot', no X-User-Id) never passes.
+_OPERATOR_TOOLSETS = {"recordings"}
+
+
+def _is_operator_caller(user_id: str) -> bool:
+    if ":" not in (user_id or ""):
+        return False
+    try:
+        from app.graph.tools.contact_sync import _is_operator
+        return _is_operator(user_id)
+    except Exception as e:  # fail closed
+        logger.error(f"[tools] operator check failed: {e}")
+        return False
+
+
 async def _authorize_caller(tool_name: str, tool_entry, user_id: str) -> None:
     if tool_name in _PUBLIC_TOOLS:
         return
     toolset = getattr(tool_entry, "toolset", None)
     if not toolset:
         return
+    if toolset in _OPERATOR_TOOLSETS:
+        if _is_operator_caller(user_id):
+            return
+        logger.warning(f"[tools] DENIED {tool_name} for {_mask(user_id)} (the operator's own toolset)")
+        raise HTTPException(status_code=403, detail=f"Tool '{tool_name}' is not available to this caller")
     allowed = await _caller_toolsets(user_id)
     if toolset not in allowed:
         logger.warning(

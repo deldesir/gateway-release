@@ -218,10 +218,17 @@ def import_flow(export_json):
     print(f"   📁 Saved patched flow to {json_path}")
 
     import subprocess
+    # live(): the same helper as scripts/flows/flow_builders.LIVE (the web app is moving its
+    # soft-deleted rows from is_active to deleted_on, workspaces first)
     script = f'''
 import json
 from temba.orgs.models import Org
-org = Org.objects.filter(is_active=True).first()
+def live(qs):
+    names = {{f.name for f in qs.model._meta.concrete_fields}}
+    if "is_active" in names:
+        return qs.filter(is_active=True)
+    return qs.filter(deleted_on=None) if "deleted_on" in names else qs
+org = live(Org.objects.all()).first()
 if not org:
     print("ERROR: No active org")
     exit(1)

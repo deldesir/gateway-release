@@ -292,15 +292,10 @@ CHALLENGE_SECTION = {
 
 EVALUATE_TALK = {
     "name": "evaluate_talk",
-    "description": "Evaluate the SPEAKER'S OWN manuscript (harvested from the section canvases) on the teaching brochure's study points: the seventeen a written draft can show, each with a quoted excerpt and its textbook sub-criteria. REQUIRES self_score: ALWAYS ask the speaker for their honest overall score (1-10) BEFORE calling this \u2014 the self-vs-AI calibration is part of the training.\n\nArgs:\n    active_revision: Infer this from previous tool outputs in memory.\n    revision_name: Explicit override (from AI/direct call).\n    self_score: The speaker's own overall score 1-10 (ask them first).",
+    "description": "Evaluate the SPEAKER'S OWN manuscript (harvested from the section canvases) on the teaching brochure's study points: the seventeen a written draft can show, each with a quoted excerpt and its textbook sub-criteria. Shows no score (the speaker's manual promises none): what is strong, what to improve, where to work. Never ask the speaker for a score.\n\nArgs:\n    active_revision: Infer this from previous tool outputs in memory.\n    revision_name: Explicit override (from AI/direct call).",
     "parameters": {
-        "description": "Evaluate the SPEAKER'S OWN manuscript (harvested from the section canvases) on the teaching brochure's study points: the seventeen a written draft can show, each with a quoted excerpt and its textbook sub-criteria. REQUIRES self_score: ALWAYS ask the speaker for their honest overall score (1-10) BEFORE calling this \u2014 the self-vs-AI calibration is part of the training.\n\nArgs:\n    active_revision: Infer this from previous tool outputs in memory.\n    revision_name: Explicit override (from AI/direct call).\n    self_score: The speaker's own overall score 1-10 (ask them first).",
+        "description": "Evaluate the SPEAKER'S OWN manuscript (harvested from the section canvases) on the teaching brochure's study points: the seventeen a written draft can show, each with a quoted excerpt and its textbook sub-criteria. Shows no score (the speaker's manual promises none): what is strong, what to improve, where to work. Never ask the speaker for a score.\n\nArgs:\n    active_revision: Infer this from previous tool outputs in memory.\n    revision_name: Explicit override (from AI/direct call).",
         "properties": {
-            "self_score": {
-                "type": "number",
-                "description": "Speaker's own honest overall score, 1-10, given BEFORE seeing the AI's."
-            },
-
             "active_revision": {
                 "anyOf": [
                     {
@@ -330,9 +325,9 @@ EVALUATE_TALK = {
 
 GET_EVALUATION_SCORES = {
     "name": "get_evaluation_scores",
-    "description": "The latest evaluation's scores by study point for a talk revision.\n\nArgs:\n    active_revision: Infer this from previous tool outputs in memory.\n    revision_name: Explicit override.\n\nReturns:\n    One line per study point with the sub-criteria found weak, the overall, and the two points to work on next.",
+    "description": "What the latest evaluation found, by study point, for a talk revision: the sub-criteria to work on, never a number.\n\nArgs:\n    active_revision: Infer this from previous tool outputs in memory.\n    revision_name: Explicit override.\n\nReturns:\n    One line per study point with something to work on, and the two points to work on next.",
     "parameters": {
-        "description": "The latest evaluation's scores by study point for a talk revision.\n\nArgs:\n    active_revision: Infer this from previous tool outputs in memory.\n    revision_name: Explicit override.\n\nReturns:\n    One line per study point with the sub-criteria found weak, the overall, and the two points to work on next.",
+        "description": "What the latest evaluation found, by study point, for a talk revision: the sub-criteria to work on, never a number.\n\nArgs:\n    active_revision: Infer this from previous tool outputs in memory.\n    revision_name: Explicit override.\n\nReturns:\n    One line per study point with something to work on, and the two points to work on next.",
         "properties": {
             "active_revision": {
                 "anyOf": [
@@ -439,9 +434,9 @@ COST_REPORT = {
 
 GENERATE_ANKI_DECK = {
     "name": "generate_anki_deck",
-    "description": "Generate an Anki flashcard deck (.apkg) from a JW publication in the database.\n\nThe deck is saved and a download URL is returned so the user can\nfetch the .apkg file directly. If no topic is specified, all topics\nfor the publication are included.\n\nArgs:\n    pub_code: Publication code (e.g., 's34', 'lmd', 'scl').\n    topic_name: Optional topic name filter (partial match OK).\n\nReturns:\n    Download URL for the generated .apkg file, or an error message.",
+    "description": "Switch the current talk's cards on in Anki (the talk being prepared, or the talk number given). The study decks are already in the box's Anki; nothing is downloaded.\n\nArgs:\n    pub_code: A talk number, or a publication code.\n    topic_name: Unused.",
     "parameters": {
-        "description": "Generate an Anki flashcard deck (.apkg) from a JW publication in the database.\n\nThe deck is saved and a download URL is returned so the user can\nfetch the .apkg file directly. If no topic is specified, all topics\nfor the publication are included.\n\nArgs:\n    pub_code: Publication code (e.g., 's34', 'lmd', 'scl').\n    topic_name: Optional topic name filter (partial match OK).\n\nReturns:\n    Download URL for the generated .apkg file, or an error message.",
+        "description": "Switch the current talk's cards on in Anki.",
         "properties": {
             "pub_code": {
                 "type": "string"
@@ -458,9 +453,6 @@ GENERATE_ANKI_DECK = {
                 "default": None
             }
         },
-        "required": [
-            "pub_code"
-        ],
         "type": "object"
     }
 }
@@ -1055,7 +1047,62 @@ CONTACT_SYNC_DIALOG = {
             "text": {"type": "string", "description": "The member's message."},
             "step": {"type": "string", "description": "The step returned by the previous turn, or empty."},
             "ticket_uuid": {"type": "string", "description": "At step ict_opened: the UUID of the ticket the flow just opened."},
+            "attachments": {"type": "array", "items": {"type": "string"},
+                            "description": "The message's attachments as 'type:url' (empty when none)."},
+            "msg_id": {"type": "string", "description": "The WhatsApp id of the message."},
+            "msg_uuid": {"type": "string", "description": "RapidPro's id of the message."},
+            "received_on": {"type": "string", "description": "When the message was received (ISO 8601)."},
         },
+    },
+}
+
+# The recordings (app/graph/tools/recordings.py): toolset "recordings", the operator's alone. No
+# schema declares the caller: the identity is the request's, never an argument.
+RECORDING_INTAKE = {
+    "name": "recording_intake",
+    "description": "Operator only. Keep a recording sent while a TalkPrep menu waited and say where it went.",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "attachments": {"type": "array", "items": {"type": "string"},
+                            "description": "The message's attachments as 'type:url'."},
+            "msg_id": {"type": "string", "description": "The WhatsApp id of the message."},
+            "msg_uuid": {"type": "string", "description": "RapidPro's id of the message."},
+            "received_on": {"type": "string", "description": "When the message was received (ISO 8601)."},
+            "text": {"type": "string", "description": "The message's text (a video's caption)."},
+        },
+    },
+}
+
+RECORDING_COMMAND = {
+    "name": "recording_command",
+    "description": "Operator only. One recordings command as typed: list, play, compare, the whole talk, best, label, move, delete, restore, the label before, the active talk, the book, the anchors, the original.",
+    "parameters": {
+        "type": "object",
+        "properties": {"text": {"type": "string", "description": "The command, as typed."}},
+        "required": ["text"],
+    },
+}
+
+RECORDING_LIST = {
+    "name": "recording_list",
+    "description": "Operator only. The kept recordings: everything at a glance, a talk's parts, or one part's takes.",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "talk": {"type": "string", "description": "A talk number (optional)."},
+            "part": {"type": "string", "description": "A part number (optional)."},
+        },
+    },
+}
+
+RECORDING_PLAY = {
+    "name": "recording_play",
+    "description": "Operator only. Send a kept take back as a voice note: a part number, or e.g. 'pati 2 take 3'.",
+    "parameters": {
+        "type": "object",
+        "properties": {"part": {"type": "string", "description": "What to play, as typed."}},
+        "required": ["part"],
     },
 }
 
@@ -1073,6 +1120,23 @@ ICT_CLOSE = {
         "properties": {
             "number": {"type": "integer", "description": "The ticket number."},
             "note": {"type": "string", "description": "What was done, sent to the requester."},
+        },
+    },
+}
+
+ICT_CREDIT = {
+    "name": "ict_credit",
+    "description": (
+        "Operator only. Phone-credit requests from the directory line: list the ones awaiting approval, "
+        "approve one by its ticket number (the ledger's handset then dials it), or refuse it with a reason "
+        "that reaches the requester."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "action": {"type": "string", "enum": ["list", "approve", "refuse"], "description": "What to do."},
+            "number": {"type": "integer", "description": "The ticket number (approve, refuse)."},
+            "note": {"type": "string", "description": "The reason, sent to the requester (refuse)."},
         },
     },
 }
@@ -1968,11 +2032,11 @@ MODEL_SECTION = {
 
 SELF_RATE = {
     "name": "self_rate",
-    "description": "Record the speaker's own 1-to-5 ratings after a rehearsal, e.g. '8:4 13:3': study points (1 to 20) or the self-check textbook points (2, 3, 4, 8, 12, 13, 15, 16, 17, 29). The assistant never scores what it cannot hear.",
+    "description": "After a full run of the talk: the speaker's two answers, yes or no, to the book's questions (did you look up more than you looked down? did each part start at the minute written at its top?), e.g. 'yes no'. Nothing is scored; a no gets the book's advice.",
     "parameters": {
-        "description": "Record the speaker's own 1-to-5 ratings after a rehearsal, e.g. '8:4 13:3': study points (1 to 20) or the self-check textbook points (2, 3, 4, 8, 12, 13, 15, 16, 17, 29). The assistant never scores what it cannot hear.",
+        "description": "After a full run of the talk: the speaker's two answers, yes or no, to the book's questions (did you look up more than you looked down? did each part start at the minute written at its top?), e.g. 'yes no'. Nothing is scored; a no gets the book's advice.",
         "properties": {
-            "ratings": {"type": "string", "description": "Pairs like '8:4 13:3'."},
+            "ratings": {"type": "string", "description": "The two answers, like 'yes no' (wi, oui, non are read too)."},
             "active_revision": {"type": "string", "description": "Infer this from previous tool outputs in memory."}
         },
         "required": ["ratings"],
@@ -1982,14 +2046,14 @@ SELF_RATE = {
 
 DEBRIEF_TALK = {
     "name": "debrief_talk",
-    "description": "After the talk is given: what landed, what did not, and 1 to 5 on each focus point. Only once the Sunday has come; marks the talk delivered. Ask the three questions first if any answer is missing.",
+    "description": "After the talk is given, the talk sheet's box 'After the talk': what worked, what did not work, and the one thing to do differently next time (it comes back when the next talk is prepared). Nothing is scored. Only once the Sunday has come; marks the talk delivered. Ask the three questions first if any answer is missing.",
     "parameters": {
-        "description": "After the talk is given: what landed, what did not, and 1 to 5 on each focus point. Only once the Sunday has come; marks the talk delivered. Ask the three questions first if any answer is missing.",
+        "description": "After the talk is given, the talk sheet's box 'After the talk': what worked, what did not work, and the one thing to do differently next time (it comes back when the next talk is prepared). Nothing is scored. Only once the Sunday has come; marks the talk delivered. Ask the three questions first if any answer is missing.",
         "properties": {
-            "text": {"type": "string", "description": "The one-line form from chat: what landed | what did not | 8=4 14=2."},
-            "landed": {"type": "string", "description": "What landed."},
-            "did_not": {"type": "string", "description": "What did not."},
-            "ratings": {"type": "string", "description": "Optional: '8:4 14:2' on the focus points."},
+            "text": {"type": "string", "description": "The one-line form from chat: what worked | what did not | the one thing."},
+            "worked": {"type": "string", "description": "What worked."},
+            "did_not": {"type": "string", "description": "What did not work."},
+            "one_thing": {"type": "string", "description": "The one thing to do differently next time."},
             "active_revision": {"type": "string", "description": "Infer this from previous tool outputs in memory."}
         },
         "required": [],
@@ -2036,3 +2100,34 @@ MY_PROGRESS = {
         "type": "object"
     }
 }
+
+FLEET_STATUS = {
+    "name": "fleet_status",
+    "description": (
+        "The state of the managed fleet (the shops' machines, the hub, the watcher) as the "
+        "hub's last nightly check saw it: each machine's level and findings, the release, "
+        "and whether the check arrived. Read-only; nothing is pressed from here. Use for any "
+        "question about the fleet, a shop's machine, a backup, a restart or a release."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "box": {
+                "type": "string",
+                "description": "Optional: one machine, by its id or its name (e.g. a shop's name).",
+            }
+        },
+        "required": [],
+    },
+}
+
+FLEET_NEEDS = {
+    "name": "fleet_needs",
+    "description": (
+        "What the fleet needs the operator for: critical findings first, then warnings, "
+        "and whether the hub's check arrived. Read-only. Use for 'what needs me on the "
+        "fleet?', 'anything wrong with the shops?'."
+    ),
+    "parameters": {"type": "object", "properties": {}, "required": []},
+}
+

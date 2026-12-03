@@ -78,47 +78,19 @@ def _version_name(talk_number, week_of: str) -> str:
     return f"s34-{talk_number}-w{week_of.replace('/', '-')}"
 
 
-# Language code -> jwlinker MepsLanguageIndex (Publications.language).
-# The corpus holds S-34 in these four; extend if more are ingested.
-MEPS_LANG = {"ht": "51", "en": "0", "fr": "3", "es": "1"}
-
-
 def _ensure_talk(session, talk_number, pub_code: str, language: str):
     """Return the talkmaster Talk for this S-34 number, importing if absent.
 
-    The jwlinker corpus holds two topic-name formats ('102. Fikse atansyon…'
-    and 'No 78 Sèvi Jewova…' from different ingestion batches), so both the
-    existing-talk lookup and the corpus search try both prefixes.
+    The engine's own lookup (talkmaster.bridge.ensure_talk): both topic-name formats of the corpus
+    ('102. Fikse atansyon…' and 'No 78 Sèvi Jewova…'), the outline in the asked language when
+    there are two, and the import saved through this session's store. Raises ValueError when the
+    corpus has no such outline.
     """
-    from talkmaster.database import Talk
-    from talkmaster.bridge import import_from_jwlinker, save_imported_talk
+    from talkmaster.bridge import ensure_talk
 
-    prefixes = (f"{talk_number}. ", f"No {talk_number} ")
-    for p in prefixes:
-        existing = session.query(Talk).filter(Talk.name.like(f"{p}%")).first()
-        if existing:
-            return existing
-
-    talk = None
-    last_error = None
-    for p in prefixes:
-        try:
-            talk = import_from_jwlinker(
-                pub_code=pub_code,
-                topic_name=p.strip(),
-                talk_theme="",  # bridge falls back to the topic name
-                language=language,
-                lang_id=MEPS_LANG.get(language),
-            )
-            break
-        except ValueError as e:
-            last_error = e
-    if talk is None:
-        raise last_error or ValueError(f"talk {talk_number} not in corpus")
-
-    talk_id = save_imported_talk(talk)
-    logger.info(f"Imported talk No {talk_number} from {pub_code} (id={talk_id})")
-    return session.query(Talk).filter_by(id=talk_id).first()
+    talk = ensure_talk(session, talk_number, language, pub_code=pub_code)
+    logger.info(f"Talk No {talk_number} ready from {pub_code} (id={talk.id})")
+    return talk
 
 
 def _notify(lines: list[str]) -> None:
@@ -138,6 +110,11 @@ def main() -> None:
 
     language = (os.getenv("TALK_SYNC_LANGUAGE") or "ht").strip().lower()[:2]
     pub_code = (os.getenv("TALK_SYNC_PUB") or "s34").strip().lower()
+
+    # A preparation started here switches its talk's deck on, as one started from chat does.
+    from app.graph.tools.talkprep import register_revision_hooks
+
+    register_revision_hooks()
 
     talks = _fetch_upcoming_talks()
     warning = feed_warning(talks, date.today())
@@ -207,6 +184,13 @@ def main() -> None:
         logger.info(f"Talk sync: {len(created)} revision(s) created")
     else:
         logger.info("Talk sync: everything already in sync")
+
+    # The decks of the talks prepared here wake in the background (and tell the owner when an
+    # outline is older than its twin): systemd stops what a finished job started, so they finish
+    # first.
+    from app.graph.tools.talkprep import wait_for_deck_runs
+
+    wait_for_deck_runs()
 
 
 if __name__ == "__main__":

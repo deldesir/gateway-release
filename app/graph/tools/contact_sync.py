@@ -172,6 +172,17 @@ _T = {
         "ict_status_closed": "closed",
         "ict_closed_subject": "ICT request #{number} closed",
         "ict_closed": "Your ICT request #{number} is closed. Note: {note}\n\nIf the problem comes back, send *menu* to open a new request.",
+        "credit_opened": "Credit request #{number} recorded: {amount} for line {line}. You will be told here once it is sent.",
+        "credit_added_to_open": "Credit request added to your open request #{number}: {amount} for line {line}. You will be told here once it is sent.",
+        "credit_unavailable": "Credit requests are not available right now. Please try again later, or ask {admin}.",
+        "credit_type_number": "Type the number of the line to top up ({digits} digits). 0 to cancel.",
+        "credit_bad_number": "That does not look like a line number ({digits} digits). Try again, or 0 to cancel.",
+        "credit_subject": "Credit request #{number}",
+        "credit_sent": "Credit sent: {amount} to line {line}. Your request #{number} is closed.",
+        "credit_failed": "The transfer of {amount} to line {line} did not go through. {admin} has been told and will follow up here (request #{number}).",
+        "credit_refused": "Your credit request #{number} ({amount} for line {line}) was not approved. {note}",
+        "credit_pending": "Your credit request #{number} ({amount} for line {line}) is being checked: the carrier has not confirmed yet. You will be told here.",
+        "credit_cancelled": "Your credit request #{number} ({amount} for line {line}) was cancelled.",
         "menu_invalid": "Choice not recognised. Reply with one of the numbers below.",
         "menu_bye": "Goodbye. Send *menu* any time.",
         "lang_set": "Language: English.",
@@ -226,6 +237,17 @@ _T = {
         "ict_status_closed": "f\u00e8men",
         "ict_closed_subject": "Demann ICT #{number} f\u00e8men",
         "ict_closed": "Demann ICT ou an #{number} f\u00e8men. N\u00f2t: {note}\n\nSi pwobl\u00e8m nan retounen, voye *menu* pou louvri yon nouvo demann.",
+        "credit_opened": "Demann kredi #{number} anrejistre: {amount} pou liy {line}. N ap di w isit la l\u00e8 l voye.",
+        "credit_added_to_open": "Nou ajoute demann kredi a nan demann ou an ki louvri toujou (#{number}): {amount} pou liy {line}. N ap di w isit la l\u00e8 l voye.",
+        "credit_unavailable": "Demann kredi pa disponib kounye a. Tanpri eseye ank\u00f2 pita, oswa mande {admin}.",
+        "credit_type_number": "Tape nimewo liy pou rechaje a ({digits} chif). 0 pou anile.",
+        "credit_bad_number": "Sa pa sanble yon nimewo liy ({digits} chif). Eseye ank\u00f2, oswa 0 pou anile.",
+        "credit_subject": "Demann kredi #{number}",
+        "credit_sent": "Kredi voye: {amount} sou liy {line}. Demann ou an #{number} f\u00e8men.",
+        "credit_failed": "Transf\u00e8 {amount} pou liy {line} pa t pase. {admin} konnen epi l ap reponn ou isit la (demann #{number}).",
+        "credit_refused": "Demann kredi ou an #{number} ({amount} pou liy {line}) pa apwouve. {note}",
+        "credit_pending": "Demann kredi ou an #{number} ({amount} pou liy {line}) ap verifye: konpayi a poko konfime. N ap di w isit la.",
+        "credit_cancelled": "Demann kredi ou an #{number} ({amount} pou liy {line}) anile.",
         "menu_invalid": "Nou pa rekonèt chwa sa a. Reponn ak youn nan nimewo ki anba yo.",
         "menu_bye": "Orevwa. Voye *menu* nenpòt lè.",
         "lang_set": "Lang: krey\u00f2l.",
@@ -280,6 +302,17 @@ _T = {
         "ict_status_closed": "clos\u00e9e",
         "ict_closed_subject": "Demande ICT n\u00b0\u00a0{number} clos\u00e9e",
         "ict_closed": "Ta demande ICT n° {number} est closée. Note : {note}\n\nSi le problème revient, envoie *menu* pour ouvrir une nouvelle demande.",
+        "credit_opened": "Demande de cr\u00e9dit n\u00b0 {number} enregistr\u00e9e : {amount} pour la ligne {line}. On te pr\u00e9viendra ici d\u00e8s l\u2019envoi.",
+        "credit_added_to_open": "Demande de cr\u00e9dit ajout\u00e9e \u00e0 ta demande en cours n\u00b0 {number} : {amount} pour la ligne {line}. On te pr\u00e9viendra ici d\u00e8s l\u2019envoi.",
+        "credit_unavailable": "Les demandes de cr\u00e9dit ne sont pas disponibles pour le moment. R\u00e9essaie plus tard, ou demande \u00e0 {admin}.",
+        "credit_type_number": "Tape le num\u00e9ro de la ligne \u00e0 recharger ({digits} chiffres). 0 pour annuler.",
+        "credit_bad_number": "Ce n\u2019est pas un num\u00e9ro de ligne ({digits} chiffres). R\u00e9essaie, ou 0 pour annuler.",
+        "credit_subject": "Demande de cr\u00e9dit n\u00b0 {number}",
+        "credit_sent": "Cr\u00e9dit envoy\u00e9 : {amount} sur la ligne {line}. Ta demande n\u00b0 {number} est clos\u00e9e.",
+        "credit_failed": "Le transfert de {amount} vers la ligne {line} n\u2019a pas abouti. {admin} est pr\u00e9venu et te r\u00e9pondra ici (demande n\u00b0 {number}).",
+        "credit_refused": "Ta demande de cr\u00e9dit n\u00b0 {number} ({amount} pour la ligne {line}) n\u2019a pas \u00e9t\u00e9 approuv\u00e9e. {note}",
+        "credit_pending": "Ta demande de cr\u00e9dit n\u00b0 {number} ({amount} pour la ligne {line}) est en v\u00e9rification : l\u2019op\u00e9rateur n\u2019a pas encore confirm\u00e9. On te pr\u00e9viendra ici.",
+        "credit_cancelled": "Ta demande de cr\u00e9dit n\u00b0 {number} ({amount} pour la ligne {line}) a \u00e9t\u00e9 annul\u00e9e.",
         "menu_invalid": "Choix non reconnu. Répondez par l’un des numéros ci-dessous.",
         "menu_bye": "À bientôt. Envoie *menu* à tout moment.",
         "lang_set": "Langue\u00a0: fran\u00e7ais.",
@@ -353,6 +386,14 @@ _MENU_STRINGS = {
         "ict_cat_accounts_t": "Accounts & access",
         "ict_cat_radio_t": "Radio & phones",
         "ict_cat_other_t": "Other",
+        "ict_cat_credit": "Prepaid credit for a phone line",
+        "ict_cat_credit_t": "Phone credit",
+        "credit_title": "*Phone credit*",
+        "sec_amounts": "Amounts",
+        "ask_amount": "How much?",
+        "ask_line": "Which line should receive it?",
+        "credit_my_line": "My line ({line})",
+        "credit_other_line": "Another line",
         "dir_cat_number_t": "Number",
         "dir_cat_holder_t": "Holder",
         "dir_cat_wrong_t": "Name or post",
@@ -426,6 +467,14 @@ _MENU_STRINGS = {
         "ict_cat_accounts_t": "Kont & aksè",
         "ict_cat_radio_t": "Radyo & telefòn",
         "ict_cat_other_t": "Lòt",
+        "ict_cat_credit": "Kredi prepeye pou yon liy telef\u00f2n",
+        "ict_cat_credit_t": "Kredi telef\u00f2n",
+        "credit_title": "*Kredi telef\u00f2n*",
+        "sec_amounts": "Montan yo",
+        "ask_amount": "Konbyen?",
+        "ask_line": "Ki liy ki dwe resevwa l?",
+        "credit_my_line": "Liy mwen ({line})",
+        "credit_other_line": "Yon l\u00f2t liy",
         "dir_cat_number_t": "Nimewo",
         "dir_cat_holder_t": "Moun ki nan pòs la",
         "dir_cat_wrong_t": "Non oswa pòs",
@@ -499,6 +548,14 @@ _MENU_STRINGS = {
         "ict_cat_accounts_t": "Comptes & accès",
         "ict_cat_radio_t": "Radio & téléphonie",
         "ict_cat_other_t": "Autre",
+        "ict_cat_credit": "Cr\u00e9dit pr\u00e9pay\u00e9 pour une ligne",
+        "ict_cat_credit_t": "Cr\u00e9dit t\u00e9l\u00e9phone",
+        "credit_title": "*Cr\u00e9dit t\u00e9l\u00e9phone*",
+        "sec_amounts": "Montants",
+        "ask_amount": "Quel montant\u00a0?",
+        "ask_line": "Quelle ligne doit le recevoir\u00a0?",
+        "credit_my_line": "Ma ligne ({line})",
+        "credit_other_line": "Une autre ligne",
         "dir_cat_number_t": "Numéro",
         "dir_cat_holder_t": "Titulaire",
         "dir_cat_wrong_t": "Nom ou poste",
@@ -527,6 +584,8 @@ def _t(key: str, lang: str, **fmt) -> str:
     table = _T[_LANG_ALIASES.get(code, "en")]
     if "{admin}" in table.get(key, _T["en"].get(key, "")):
         fmt.setdefault("admin", ADMIN_HINT or table.get("admin", _T["en"]["admin"]))
+    if "{digits}" in table.get(key, _T["en"].get(key, "")):
+        fmt.setdefault("digits", os.getenv("AIRTIME_LOCAL_DIGITS", "8"))
     return table.get(key, _T["en"][key]).format(**fmt)
 
 
@@ -1645,6 +1704,18 @@ def macro_sync_dialog(args: dict, **kwargs) -> str:
     text = str(args.get("text") or "").strip()
     step = str(args.get("step") or "").strip()
     ticket_uuid = str(args.get("ticket_uuid") or "").strip()
+    # The operator's recordings come first, before the grants, the steps and the bare-number
+    # shortcut: his voice note is kept, a recordings command or the reply placing a waiting
+    # recording is answered. For anyone else this returns at once, their attachments unread.
+    # The identity is the request's own (X-User-Id), never the body's user_id: this tool is
+    # public, and a body that names the operator must not reach his store.
+    from app.graph.tools import recordings
+
+    handled = recordings.dialog_turn(recordings.authenticated_urn(), text, step, args)
+    if handled is not None:
+        return out(handled.text, handled.next, rows=handled.rows)
+    if step.startswith("rec_"):
+        step = ""   # the recording's question was not answered: the line is read as a new one
     asked = _norm(text.partition(" ")[0]) in (_SYNC_WORDS | _MENU_WORDS)
     if not urn or ":" not in urn:
         return out(_t("denied", DEFAULT_LANG) if asked else "")

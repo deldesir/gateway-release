@@ -118,11 +118,13 @@ def _lines_for(keys: list[str], facts: dict, days: int | None) -> list[str]:
                 bits.append(f"{facts['unanswered']} question(s) awaiting your written answer")
             out.append("🥊 " + "; ".join(bits))
         elif key == "evaluate":
-            out.append("📝 no evaluation yet: give your own score, then ask for the evaluation")
+            out.append("📝 no evaluation yet: ask for one, and read each verse in its context")
         elif key == "voice":
-            out.append(f"🎤 {facts['voice_notes']} of 3 voice notes this week; record the next one")
+            out.append(f"🎤 {facts['voice_notes']} of 3 recorded runs in the last four days; record the next one")
+        elif key == "deck":
+            out.append("🧠 the talk's deck, at the top of Anki (sync first): five minutes a day until the Sunday, each card answered aloud, on your feet")
         elif key == "debrief":
-            out.append("📓 the talk is given: what landed, what did not, 1 to 5 on each focus point")
+            out.append("📓 the talk is given; debrief it: what worked, what did not, and the one thing you will do differently")
     return out
 
 
@@ -138,19 +140,19 @@ def _revision_report(session, revision, today: date | None = None) -> list[str]:
     # Undated: the older rule.
     items: list[str] = []
     if not facts["thread"]:
-        items.append("🧵 no golden thread set — state your central message first")
+        items.append("🧵 no central message yet: say it in one sentence, in your words")
     if facts["undrafted"]:
-        items.append(f"✍️ {len(facts['undrafted'])} section(s) still without your draft")
+        items.append(f"✍️ {len(facts['undrafted'])} part(s) still without your draft")
     if facts["unanswered"]:
         items.append(f"❓ {facts['unanswered']} coaching question(s) awaiting your written answer")
     last = facts["last_rehearsal"]
     if last is None:
         if not facts["undrafted"]:
-            items.append("🎤 no rehearsal recorded yet — send a voice note")
+            items.append("🎤 no rehearsal recorded yet: send a voice note")
     else:
         age = _utcnow() - last.created_at
         if age > timedelta(days=REHEARSAL_STALE_DAYS):
-            items.append(f"🎤 last rehearsal was {age.days} day(s) ago")
+            items.append(f"🎤 last rehearsal was {age.days} day(s) ago: send a voice note of the next one")
     return items
 
 
@@ -199,7 +201,7 @@ def main() -> None:
                 bullet = "\n".join(f"  • {i}" for i in items)
                 handle = talk_handle(rev.talk)
                 days = loop.days_to_go(rev, today)
-                when = (f" — Sunday {loop.delivery_date(rev).isoformat()}, {days} days to go" if days is not None and days >= 0
+                when = (f" — Sunday {loop.delivery_date(rev).isoformat()}, {days} day{'' if days == 1 else 's'} to go" if days is not None and days >= 0
                         else " — given" if days is not None else "")
                 header = f"*Talk {handle}* — {_clean_title(rev.talk.name)}{when}"
                 sections.append(f"{header}\n{bullet}")
@@ -216,7 +218,7 @@ def main() -> None:
         text = (
             "🌅 *Talk prep this morning:*\n\n"
             + "\n\n".join(sections)
-            + "\n\nChoose the talk by its number, then the step named above."
+            + "\n\nOn WhatsApp, choose the talk by its number, then the step named above."
         )
         if not notify_admin("Talk prep this morning", text[:3900]):
             _die("talk-prep nudge not delivered")

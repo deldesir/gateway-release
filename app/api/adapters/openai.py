@@ -434,6 +434,13 @@ def _recall_relevant_memories(
 
 _NOREPLY = "{{noreply}}"
 
+# Personas that never reach a model: their brain and their tools answer everything, and a line
+# the brain did not answer (RiveBot down, a reply it could not match) gets this fixed line instead
+# of a model turn or the closed-set intent call.
+NO_MODEL_PERSONAS = {
+    "social-code": "The deck is not answering just now. Try again in a minute, or send *help*.",
+}
+
 
 def _has_noreply_sentinel(text) -> bool:
     """True if the {{noreply}} handoff sentinel appears anywhere in text.
@@ -731,6 +738,15 @@ async def openai_chat_completions(
         api_logger.info(f"Capture filed deterministically for {user_id}")
         return _openai_response(model_persona, capture_reply, id_prefix="chatcmpl-capture")
 
+    # ── 4.35 The operator's recordings commands (zero tokens) ────────────────
+    # "koute pati 2", "rekòdman", "talk 75 part 2": parsed from the raw text (RiveScript would
+    # rewrite the words), answered here, before the router and any model.
+    from app.graph.tools import recordings
+    recording_reply = await asyncio.to_thread(recordings.chat_reply, user_id, parsed.content)
+    if recording_reply:
+        api_logger.info("Recordings command answered deterministically")
+        return _openai_response(model_persona, recording_reply, id_prefix="chatcmpl-recordings")
+
     from app.api.middleware.rivebot_client import match_intent, set_var, set_vars
     intent_response, rivebot_context = None, {}
     try:
@@ -860,6 +876,11 @@ async def openai_chat_completions(
             _persist_rivebot_turn(user_id, model_persona, last_user_message, second)
             api_logger.info(f"TalkPrep verb matched on the second pass for {user_id}")
             return _openai_response(model_persona, second, id_prefix="chatcmpl-rs")
+
+    # ── 4.55 A persona that never reaches a model ────────────────────────────
+    if model_persona in NO_MODEL_PERSONAS:
+        api_logger.info(f"No-model persona {model_persona}: fixed reply, no model turn")
+        return _openai_response(model_persona, NO_MODEL_PERSONAS[model_persona], id_prefix="chatcmpl-nomodel")
 
     # ── 4.6 Closed-set intent for what the router missed ─────────────────────
     # One small-model call that can only pick from the known verbs (or "chat",

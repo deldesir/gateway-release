@@ -137,6 +137,14 @@ def _render(now: datetime) -> tuple[list[str], bool]:
         lines.append("")
         lines += [f"🗣️ {p}" for p in prep[:3]]
 
+    from app.jobs import fleet_digest
+    fleet = fleet_digest.read(now=now)
+    fleet_line = fleet_digest.brief_line(fleet)
+    if fleet_line:
+        lines += ["", fleet_line]
+        if fleet_digest.wants_him(fleet):
+            meaningful = True
+
     return lines, meaningful
 
 

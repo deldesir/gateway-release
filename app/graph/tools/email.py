@@ -95,7 +95,7 @@ def admin_notify_target(
 
 
 def _send_email_via_bridge(to: str, subject: str, text: str,
-                           attachments: list[str] | None = None) -> bool:
+                           attachments: list[str] | None = None) -> bool | None:
     """Deliver an email straight through the email-bridge send endpoint
     (the same one the RapidPro EX channel posts to), bypassing RapidPro's
     URN-priority resolution. Returns True only on a confirmed SENT.
@@ -133,13 +133,17 @@ def _send_email_via_bridge(to: str, subject: str, text: str,
                 headers={"Authorization": EMAIL_BRIDGE_TOKEN},
                 data={"id": mid, "to": to, "from": EMAIL_FROM or to,
                       "text": f"Subject: {subject}\n{text}"},
-                timeout=20,
+                timeout=60,
             )
         ok = r.status_code == 200 and "SENT" in r.text.upper()
         if not ok:
             logger.warning("email-bridge send failed: HTTP %s %s",
                            r.status_code, r.text[:120])
         return ok
+    except requests.exceptions.ReadTimeout as e:
+        # the bridge took the request and did not answer in time: the mail may have gone
+        logger.warning("email-bridge send not answered in time (the mail may have gone): %s", e)
+        return None
     except Exception as e:  # noqa: BLE001
         logger.warning("email-bridge send error: %s", e)
         return False
@@ -172,9 +176,15 @@ def notify_admin(subject: str, text: str, channel: str | None = None,
 
     if channel != "whatsapp":
         addr = _admin_email()
-        if addr and _send_email_via_bridge(addr, subject, text, attachments):
-            return True
         if addr:
+            sent = _send_email_via_bridge(addr, subject, text, attachments)
+            if sent:
+                return True
+            if sent is None:
+                # a timeout is not an outage: a second path would send the same mail twice
+                logger.warning("notify_admin: the email bridge did not answer in time; "
+                               "the mail may have gone, so no fallback")
+                return False
             logger.warning("notify_admin: email path unavailable — "
                            "falling back to WhatsApp")
 

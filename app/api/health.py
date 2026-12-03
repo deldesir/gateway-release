@@ -1,10 +1,12 @@
 """
 Health check endpoint — reports the active LLM path and the checkpointer DB.
 
-The gateway runs Hermes with the native Gemini provider (LiteLLM is retired).
-The probe is provider-aware: it checks configuration of whatever path is
-actually active rather than unconditionally pinging the old LiteLLM proxy on
-:4000 — pinging a retired service would always report "degraded".
+The gateway runs Hermes with a native provider (Gemini or Anthropic; LiteLLM is
+retired). The probe is provider-aware: it checks whatever path is actually
+active rather than pinging a retired proxy, which would always read "degraded".
+A box with no model at all says so: ``absent`` on a shop's box (the retail
+profile, where the dialog and the verbs run without one; the page stays ok),
+``not configured`` anywhere else (degraded).
 
 Returns HTTP 200 when all services are operational, 503 when degraded.
 """
@@ -25,12 +27,30 @@ from app.api.middleware import circuit_breaker
 from app.hermes.provider import active_provider, fallback_chain, model_for, persona_models, usage_snapshot
 
 NATIVE_PROVIDERS = ("gemini", "anthropic")
+# The address of the retired proxy, still the template's default on boxes rendered before it
+# went: an OpenAI-compatible endpoint is configured only when the base names something else.
+RETIRED_PROXY_BASES = ("http://localhost:4000", "http://127.0.0.1:4000")
+
+
+def _retail_profile() -> bool:
+    """A shop's box (``GATEWAY_PROFILE=retail``): the dialog and the verbs work without a
+    model, which is optional there."""
+    return os.getenv("GATEWAY_PROFILE", "").strip().lower() == "retail"
+
+
+def _openai_compat_configured() -> bool:
+    base = os.getenv("OPENAI_API_BASE", "").strip().rstrip("/")
+    return bool(base) and base not in RETIRED_PROXY_BASES
 
 
 def _active_provider() -> str:
     """The provider the Hermes engine will use (one resolution, in app/hermes/provider.py):
-    ``HERMES_PROVIDER``, else Gemini when its key is set, else the OpenAI-compatible endpoint."""
-    return active_provider() or "openai-compat"
+    ``HERMES_PROVIDER``, else Gemini when its key is set, else the OpenAI-compatible endpoint
+    when one is configured, else ``none``: a box without a model."""
+    provider = active_provider()
+    if provider:
+        return provider
+    return "openai-compat" if _openai_compat_configured() else "none"
 
 
 # The Anthropic probe lists models: a request that costs no tokens and still fails on a bad
@@ -104,6 +124,10 @@ async def _probe_llm() -> str:
         return await _probe_anthropic()
     if provider == "openai-compat":
         return await _probe_openai_compat()
+    if provider == "none":
+        # No model on this box. By design on a shop's box, where the line runs on the dialog
+        # and the verbs (the page stays ok); a gap everywhere else.
+        return "absent" if _retail_profile() else "not configured"
     # Some other explicitly-pinned native provider — config presence only.
     return "ok"
 
@@ -135,7 +159,7 @@ async def health() -> JSONResponse:
 
     provider = _active_provider()
     llm_status, db_status = await _probe_llm(), await _probe_db()
-    is_ok = llm_status == "ok" and db_status == "ok"
+    is_ok = llm_status in ("ok", "absent") and db_status == "ok"
 
     # Every auth gate falls open in "dev mode" when its env var is unset —
     # convenient in development, silent exposure in production. Surface it
@@ -158,7 +182,7 @@ async def health() -> JSONResponse:
         "version": version,
         "services": {"llm": llm_status, "provider": provider, "db": db_status},
         "llm": {
-            "model": model_for(),
+            "model": model_for() if provider != "none" else "",
             "per_persona": persona_models(),
             "fallback": fallback_chain(provider, model_for()) if provider in NATIVE_PROVIDERS else [],
             "circuit": circuit,

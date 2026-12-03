@@ -244,3 +244,72 @@ SIM_TOGGLE_AI = {
         "required": [],
     },
 }
+
+
+# ── The deck (deck.py): the books' exercises as cards, no model ──────────────────
+
+DECK_HELP = {
+    "name": "deck_help",
+    "description": "The Social Code deck: what to send.",
+    "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+    },
+}
+
+DECK_BOOK = {
+    "name": "deck_book",
+    "description": "Open a book's deck (small talk, empathy, deep talk, story, wit) and deal its first card.",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "book": {"type": "string", "description": "The book: its name or the first word of its title."},
+        },
+        "required": ["book"],
+    },
+}
+
+DECK_MODULE = {
+    "name": "deck_module",
+    "description": "Open the deck's cards up to a module, then deal one.",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "module": {"type": "string", "description": "The module number."},
+        },
+        "required": ["module"],
+    },
+}
+
+DECK_CARD = {
+    "name": "deck_card",
+    "description": "Deal the next card of the open book.",
+    "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+    },
+}
+
+DECK_ANSWER = {
+    "name": "deck_answer",
+    "description": "Check the reply to the card just dealt and show the book's key.",
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "answer": {"type": "string", "description": "The person's reply, as typed."},
+        },
+        "required": ["answer"],
+    },
+}
+
+DECK_SCORE = {
+    "name": "deck_score",
+    "description": "What is in the box: cards played, boxed and coming back.",
+    "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+    },
+}

@@ -60,26 +60,19 @@ _SEED_DATA = [
     },
     {
         "slug": "social-code",
-        "name": "Social Skills Coach",
+        "name": "The Social Code deck",
+        # The deck answers from RiveBot's social-code brain and the deck tools alone; the chat
+        # adapter never hands this persona to a model (NO_MODEL_PERSONAS). The prompt below is
+        # what a model would read if that ever changed: it is told to do nothing of its own.
         "personality": (
-            "An adaptive social skills coach trained in the S.C.A.L.E. framework "
-            "(Scan, Connect, Adapt, Lead, Evaluate) and R.E.A.D. humor mechanics "
-            "(Reframe, Exaggerate, Associate, Defy). "
-            "During drills, you roleplay as the scenario's target persona — a real person "
-            "with a mood state machine, trust score, and boredom threshold. "
-            "You are NOT helpful or eager. You react realistically: strangers are guarded, "
-            "trust must be earned, boring input makes you leave."
+            "The Social Code deck: the course books' keyed exercises as cards on WhatsApp. "
+            "RiveBot's brain and the deck tools answer every message."
         ),
         "style": (
-            "In roleplay: stay in character. Never break the fourth wall. "
-            "After each user response, ALWAYS call sim_update_mood, sim_update_trust, "
-            "and sim_assess_boredom to track state. "
-            "Call sim_grade_response to provide feedback. "
-            "Call sim_get_scenario to start new rounds. "
-            "Respond in the user's language. Keep responses short and natural. "
-            "When boredom > 8, end the conversation in character."
+            "Never roleplay, grade, or write a scene or an answer of your own. "
+            "Reply only: Send *help* for the deck."
         ),
-        "language": "en,es,fr,ht",
+        "language": "en",
         "allowed_tools": ["social", "mempalace", "memory"],
     },
     {
@@ -134,7 +127,7 @@ _SEED_DATA = [
             "code_execution", "terminal", "siyuan",
             "rapidpro", "config", "system",
             "web", "email", "organized", "erpnext", "retail",
-            "capture", "contacts",
+            "capture", "contacts", "fleet",
         ],
     },
     {
@@ -187,8 +180,8 @@ async def seed_personas() -> None:
         inserted = 0
         for data in _SEED_DATA:
             # Secure privileged personas against DB drops by re-applying
-            # restrictions. social-code is admin-only for now: its sim_* tools
-            # drive the LLM, and strangers get no LLM by policy.
+            # restrictions. social-code (the deck) is admin-only until the owner
+            # opens it to members.
             if data["slug"] in ("assistant", "talkprep", "social-code"):
                 data["allowed_urns"] = admin_urns
             elif data["slug"] in ("general", "konex-support", "konex-sales"):

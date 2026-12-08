@@ -1,0 +1,17 @@
+# Security updates only, gathered into one pull request per run. A limit of 0 turns version
+# updates off; security updates still open as GitHub raises them, and the group collects them.
+version: 2
+updates:
+  - package-ecosystem: "uv"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "sunday"
+    open-pull-requests-limit: 0
+    labels:
+      - "dependencies"
+    groups:
+      uv-security:
+        applies-to: security-updates
+        patterns:
+          - "*"
